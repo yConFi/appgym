@@ -8,6 +8,10 @@ if (!isLocalUrl(process.env.NEXT_PUBLIC_SUPABASE_URL)) {
   throw new Error("The e2e tests only run against a local Supabase URL.");
 }
 
+// The same in every worker, so that both projects, which share the test users,
+// write the same values within one run.
+process.env.E2E_RUN_ID ??= String(Date.now());
+
 const port = 3100;
 const baseURL = `http://localhost:${port}`;
 

@@ -1,29 +1,18 @@
 import { test as base, expect, type Page } from "@playwright/test";
-import { createClient, type Session } from "@supabase/supabase-js";
+import type { Session } from "@supabase/supabase-js";
+import {
+  env,
+  LAST_USER,
+  newClient,
+  SESSION,
+  sessionItems,
+  signIn,
+  supabaseUrl,
+  THEME,
+} from "./helpers";
 
-const env = (name: string) => {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} is missing; run npm run e2e`);
-  return value;
-};
-const supabaseUrl = env("NEXT_PUBLIC_SUPABASE_URL");
 const email = env("TEST_USER_EMAIL");
 const password = env("TEST_USER_PASSWORD");
-
-const SESSION = "magnesia.session";
-const LAST_USER = "magnesia.last-user";
-const THEME = "magnesia.theme";
-
-const newClient = () =>
-  createClient(supabaseUrl, env("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"), {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-
-async function signIn(): Promise<Session> {
-  const { data, error } = await newClient().auth.signInWithPassword({ email, password });
-  if (error) throw error;
-  return data.session;
-}
 
 /** `stored` is what the browser remembers from an earlier visit. */
 const test = base.extend<
@@ -43,17 +32,15 @@ const test = base.extend<
     const localStorage = [{ name: THEME, value: "dark" }];
     if (stored !== "nothing") {
       const session = await sharedSession();
-      const expires_at = stored === "session" ? session.expires_at : 1;
-      localStorage.push(
-        { name: SESSION, value: JSON.stringify({ ...session, expires_at }) },
-        { name: LAST_USER, value: session.user.id },
-      );
+      localStorage.push(...sessionItems(session, stored === "session" ? session.expires_at : 1));
     }
     await provide({ cookies: [], origins: [{ origin: baseURL!, localStorage }] });
   },
 });
 
 const today = (page: Page) => page.getByRole("heading", { name: "Hoy" });
+const settings = (page: Page) => page.getByRole("heading", { name: "Ajustes" });
+const openSettings = (page: Page) => page.getByRole("link", { name: "Ajustes" }).click();
 const enter = (page: Page) => page.getByRole("button", { name: "Entrar" });
 const offline = (page: Page) => page.getByText("Sin conexión");
 const alert = (page: Page) => page.locator("form").getByRole("alert");
@@ -169,6 +156,7 @@ test("signing out leads to /login, clears the session and revokes it", async ({ 
     (key) => JSON.parse(localStorage.getItem(key)!).access_token as string,
     SESSION,
   );
+  await openSettings(page);
   const revoked = page.waitForResponse((response) => response.url().includes("/auth/v1/logout"));
   await page.getByRole("button", { name: "Cerrar sesión" }).click();
   await expect(page).toHaveURL("/login");
@@ -193,6 +181,7 @@ test("with localStorage blocked it still signs in and out", async ({ page, share
   await fill(page);
   await enter(page).click();
   await expect(today(page)).toBeVisible();
+  await openSettings(page);
   await page.getByRole("button", { name: "Cerrar sesión" }).click();
   await expect(enter(page)).toBeVisible();
   // Long enough for a gate that still sees the session to send the person back.
@@ -213,8 +202,8 @@ test.describe("with a stored session", () => {
   });
 
   test("signing out works when the request fails", async ({ page }) => {
-    await page.goto("/");
-    await expect(today(page)).toBeVisible();
+    await page.goto("/ajustes");
+    await expect(settings(page)).toBeVisible();
     await page.route(`${supabaseUrl}/**`, (route) => route.abort());
     await page.getByRole("button", { name: "Cerrar sesión" }).click();
     await expect(enter(page)).toBeVisible();
@@ -227,7 +216,7 @@ test.describe("with a stored session", () => {
     await expect(today(page)).toBeVisible();
     const other = await context.newPage();
     await context.route(`${supabaseUrl}/**`, (route) => route.abort());
-    await other.goto("/");
+    await other.goto("/ajustes");
     await other.getByRole("button", { name: "Cerrar sesión" }).click();
     await expect(page).toHaveURL("/login");
   });
@@ -249,7 +238,7 @@ test.describe("with an expired session", () => {
 
   test("signing out offline does not wait for the network", async ({ page }) => {
     await page.route(`${supabaseUrl}/**`, (route) => route.abort());
-    await page.goto("/");
+    await page.goto("/ajustes");
     await expect(offline(page)).toBeVisible();
     await page.getByRole("button", { name: "Cerrar sesión" }).click();
     await expect(enter(page)).toBeVisible();
@@ -259,7 +248,7 @@ test.describe("with an expired session", () => {
   test("signing in again does not wait for the old refresh", async ({ page, sharedSession }) => {
     const session = { ...(await sharedSession()), refresh_token: "the-new-one" };
     await page.route(`${supabaseUrl}/**`, (route) => route.abort());
-    await page.goto("/");
+    await page.goto("/ajustes");
     await expect(offline(page)).toBeVisible();
     await page.getByRole("button", { name: "Cerrar sesión" }).click();
     await expect(enter(page)).toBeVisible();
