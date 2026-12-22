@@ -74,3 +74,19 @@ test("login, Hoy and Ajustes work without breaking the policy", async ({ page, v
 
   expect(violations).toEqual([]);
 });
+
+test("an unknown address shows the Spanish page with a way back", async ({ page, violations }) => {
+  const response = await page.goto("/no-existe");
+  expect(response!.status()).toBe(404);
+  expect(response!.headers()["content-security-policy"]).toBeDefined();
+  expect(response!.headers()["x-powered-by"]).toBeUndefined();
+  await expect(page.locator("html")).toHaveAttribute("lang", "es");
+  await expect(page).toHaveTitle("Página no encontrada");
+  await expect(heading(page, "Esta página no existe")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Principal" })).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Volver al inicio" }).click();
+  await expect(page).toHaveURL("/login");
+
+  expect(violations).toEqual([]);
+});
