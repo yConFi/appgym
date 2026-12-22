@@ -2,12 +2,14 @@ import type { NextConfig } from "next";
 import { readPublicEnv } from "./src/lib/env";
 import { securityHeaders } from "./src/lib/security-headers";
 
-// Throws, and so stops the build, if the publishable key variable holds a secret
-// key or the URL is malformed. Without the variables the app builds and shows a
-// notice.
+// Throws, and so stops the build, if the key variable holds anything but a
+// publishable key, or the URL is malformed. Without the variables the app builds
+// and shows a notice.
 const supabaseUrl = readPublicEnv(process.env)?.url ?? null;
 
 const nextConfig: NextConfig = {
+  // No reason to announce what the server runs.
+  poweredByHeader: false,
   turbopack: {
     rules: {
       "*.css": {

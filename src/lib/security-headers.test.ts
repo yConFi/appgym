@@ -33,7 +33,6 @@ test("the production policy is exactly this one", () => {
 test("connect-src holds the normalised origin of the Supabase URL", () => {
   expect(policy("http://127.0.0.1:54321/")["connect-src"]).toBe("'self' http://127.0.0.1:54321");
   expect(policy("https://X.supabase.co")["connect-src"]).toBe("'self' https://x.supabase.co");
-  expect(policy("http://[::1]:54321")["connect-src"]).toBe("'self' http://[::1]:54321");
 });
 
 test("connect-src is only 'self' without a Supabase URL", () => {
@@ -52,6 +51,9 @@ test.each([
   // Not a bare origin: the same rule as at build time.
   "http://127.0.0.1:54321/rest/v1?x=1#y",
   "https://user:pass@x.supabase.co/",
+  "https://x_y.supabase.co",
+  "http://[::1]:54321",
+  "http://x.supabase.co",
 ])("an unusable URL adds nothing to the policy: %s", (url) => {
   expect(policy(url)).toEqual(policy(null));
   expect(policy(url)["connect-src"]).toBe("'self'");

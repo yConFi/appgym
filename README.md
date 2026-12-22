@@ -6,9 +6,9 @@ Estado: fase 2. Por ahora solo existen el inicio de sesión privado y los ajuste
 
 ## Cómo protege los datos
 
-- El registro de usuarios está desactivado en la configuración de Supabase (`supabase/config.toml`) y una prueba comprueba que el servidor lo rechaza. Las cuentas se crean a mano.
+- El registro de usuarios está desactivado y las cuentas se crean a mano. `supabase/config.toml` lo desactiva en el Supabase local, donde una prueba comprueba que el servidor lo rechaza; en el proyecto alojado se desactiva a mano en el panel.
 - Todas las tablas tienen Row Level Security (RLS). Las pruebas de base de datos comprueban que un usuario no puede leer los datos de otro y que ninguna tabla de `public` queda sin RLS.
-- El código de la app solo usa la clave publicable de Supabase. La compilación se detiene si en su lugar se pone una clave secreta (`sb_secret_…`) o si la URL de Supabase está mal escrita.
+- El código de la app solo usa la clave publicable de Supabase. La compilación se detiene si en su lugar se pone otra cosa que no sea una clave publicable (`sb_publishable_…`), como una clave secreta, o si la URL de Supabase está mal escrita o usa `http` fuera del equipo local.
 - Todas las respuestas llevan una Content Security Policy que, entre otras cosas, solo permite conexiones a la propia app y a Supabase.
 - `script-src` todavía permite `'unsafe-inline'`: Next.js inserta scripts en línea en cada página, igual que el script que aplica el tema. La alternativa con nonces obligaría a generar cada página en el servidor en cada petición.
 
