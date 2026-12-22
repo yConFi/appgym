@@ -1,7 +1,12 @@
 import type { NextConfig } from "next";
+import { readPublicEnv } from "./src/lib/env";
+import { securityHeaders } from "./src/lib/security-headers";
+
+// Throws, and so stops the build, if the publishable key variable holds a secret
+// key. Without the variables the app builds and shows a notice.
+const supabaseUrl = readPublicEnv(process.env)?.url ?? null;
 
 const nextConfig: NextConfig = {
-  /* config options here */
   turbopack: {
     rules: {
       "*.css": {
@@ -9,6 +14,10 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  async headers() {
+    const headers = securityHeaders(supabaseUrl, process.env.NODE_ENV === "development");
+    return [{ source: "/:path*", headers }];
   },
 };
 
