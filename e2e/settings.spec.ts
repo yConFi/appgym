@@ -94,6 +94,9 @@ test("an emptied date is saved as null and the other one is kept", async ({ page
   const saved = await fakeDatabase(page);
   await page.goto("/ajustes");
   await expect(routine(page)).toHaveValue("2030-03-04");
+  // WebKit on Linux and macOS keeps a date emptied by script marked invalid, which
+  // blocks the form submit, until it is set again: https://bugs.webkit.org/show_bug.cgi?id=269641
+  await routine(page).fill("");
   await routine(page).fill("");
   await save(page).click();
   await expect(result(page)).toHaveText("Guardado.");
