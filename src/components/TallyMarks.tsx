@@ -4,7 +4,7 @@ export function TallyMarks({ done, total }: { done: number; total: number }) {
   const planned = Math.max(0, total);
 
   return (
-    <span className="inline-flex">
+    <span className="inline-flex flex-col items-start gap-2">
       <span aria-hidden="true" className="inline-flex h-12 items-center gap-3">
         {/* Extra sets get their own stroke instead of being cut off at the plan. */}
         {Array.from({ length: Math.max(completed, planned) }, (_, index) => {
@@ -20,7 +20,7 @@ export function TallyMarks({ done, total }: { done: number; total: number }) {
           );
         })}
       </span>
-      <span className="sr-only">{`${completed} de ${planned} series`}</span>
+      <span className="text-base text-text">{`${completed} de ${planned} series`}</span>
     </span>
   );
 }

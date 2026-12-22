@@ -39,4 +39,11 @@ describe("TallyMarks", () => {
     expect([marks.done, marks.pending]).toEqual([0, 2]);
     expect(marks.html).toContain(">0 de 2 series<");
   });
+
+  it("shows the count as visible text, not only as marks", () => {
+    const { html } = render(3, 5);
+    expect(html.match(/3 de 5 series/g)).toHaveLength(1);
+    expect(html).toContain('<span class="text-base text-text">3 de 5 series</span>');
+    expect(html).not.toContain("sr-only");
+  });
 });
