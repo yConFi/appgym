@@ -39,16 +39,16 @@ const answer = (route: Route, status: number, json: object) =>
 
 /**
  * Answers in place of the database, so that nothing is written, and records what
- * was sent to be saved.
+ * was sent to be saved. A save is answered once `hold` resolves, if given.
  */
-async function fakeDatabase(page: Page, saveStatus = 201) {
+async function fakeDatabase(page: Page, saveStatus = 201, hold?: Promise<void>) {
   const saved: unknown[] = [];
   await page.route(settingsRequests, async (route) => {
     if (route.request().method() !== "POST") {
       return answer(route, 200, [{ routine_start: "2030-03-04", run_start: "2030-04-01" }]);
     }
     saved.push(route.request().postDataJSON());
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await (hold ?? new Promise((resolve) => setTimeout(resolve, 300)));
     await answer(route, saveStatus, {});
   });
   return saved;
@@ -115,6 +115,36 @@ test("a double click on Guardar sends one request", async ({ page }) => {
   await expect(result(page)).toBeEmpty();
   await expect(result(page)).toHaveText("Guardado.");
   expect(saved).toHaveLength(2);
+});
+
+test("a date edited while saving is not confirmed until it is saved too", async ({ page }) => {
+  let release = () => {};
+  const saved = await fakeDatabase(page, 201, new Promise<void>((resolve) => (release = resolve)));
+  await page.goto("/ajustes");
+  await routine(page).fill("2030-05-06");
+  await save(page).click();
+  await expect.poll(() => saved.length).toBe(1);
+  await routine(page).fill("2030-05-13");
+  release();
+  await expect(result(page)).toHaveText("Hay cambios sin guardar.");
+  await expect(routine(page)).toHaveValue("2030-05-13");
+
+  await save(page).click();
+  await expect(result(page)).toHaveText("Guardado.");
+  expect(saved).toHaveLength(2);
+  expect(saved[1]).toMatchObject({ routine_start: "2030-05-13" });
+});
+
+test("a failed save says so even if a date was edited meanwhile", async ({ page }) => {
+  let release = () => {};
+  const saved = await fakeDatabase(page, 500, new Promise<void>((resolve) => (release = resolve)));
+  await page.goto("/ajustes");
+  await save(page).click();
+  await expect.poll(() => saved.length).toBe(1);
+  await routine(page).fill("2030-05-13");
+  release();
+  await expect(result(page)).toHaveText(SERVER_MESSAGE);
+  await expect(routine(page)).toHaveValue("2030-05-13");
 });
 
 test("without network it says so, keeps what was typed and can try again", async ({ page }) => {

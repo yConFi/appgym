@@ -76,14 +76,13 @@ function DatesForm({ userId, initial }: { userId: string; initial: Settings }) {
     setSending(true);
     setMessage("");
 
-    const form = new FormData(event.currentTarget);
-    setMessage(
-      await save(userId, {
-        // An empty field means no date.
-        routineStart: String(form.get("routineStart")) || null,
-        runStart: String(form.get("runStart")) || null,
-      }),
-    );
+    const form = event.currentTarget;
+    const sent = readDates(form);
+    const failure = await save(userId, sent);
+    // The fields stay editable while saving, so the screen may be ahead by now.
+    const shown = readDates(form);
+    const pending = shown.routineStart !== sent.routineStart || shown.runStart !== sent.runStart;
+    setMessage(failure ?? (pending ? "Hay cambios sin guardar." : "Guardado."));
     setSending(false);
     busy.current = false;
   }
@@ -126,11 +125,20 @@ function DateField({ name, label, value }: { name: string; label: string; value:
   );
 }
 
-/** The message to show about how it went. */
-async function save(userId: string, settings: Settings): Promise<string> {
+function readDates(form: HTMLFormElement): Settings {
+  const data = new FormData(form);
+  // An empty field means no date.
+  return {
+    routineStart: String(data.get("routineStart")) || null,
+    runStart: String(data.get("runStart")) || null,
+  };
+}
+
+/** Null when saved, otherwise the message to show. */
+async function save(userId: string, settings: Settings): Promise<string | null> {
   try {
     await repository().save(userId, settings);
-    return "Guardado.";
+    return null;
   } catch (error) {
     return error instanceof SettingsError && error.network
       ? "No se ha guardado. Comprueba la conexión."
