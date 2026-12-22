@@ -1,1 +1,60 @@
 @import "tailwindcss";
+
+/* Colours of src/lib/palette.ts: light-dark(light, dark). */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#eae5ef, #2b1a33);
+  --panel: light-dark(#fbfafc, #402b4b);
+  --text: light-dark(#2e1b36, #f3eff6);
+  --action: light-dark(#5a2a6b, #efe6f4);
+  --on-action: light-dark(#ffffff, #2b1a33);
+  --pending: light-dark(#c3b5cb, #6b5277);
+}
+
+/* Manual override; without data-theme the system decides. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-text: var(--text);
+  --color-action: var(--action);
+  --color-on-action: var(--on-action);
+  --color-pending: var(--pending);
+  --font-sans: var(--font-bricolage), system-ui, sans-serif;
+}
+
+@layer base {
+  body {
+    min-height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
+    background: var(--bg);
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* iOS zooms into fields below 16px. */
+  input,
+  select,
+  textarea {
+    font-size: max(1rem, 1em);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
