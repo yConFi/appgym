@@ -178,6 +178,29 @@ test("signing out leads to /login, clears the session and revokes it", async ({ 
   expect((await newClient().auth.getUser(token)).error?.name).toBe("AuthSessionMissingError");
 });
 
+test("with localStorage blocked it still signs in and out", async ({ page, sharedSession }) => {
+  const session = await sharedSession();
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new DOMException("blocked", "SecurityError");
+      },
+    });
+  });
+  await answerTokenRequests(page, 200, session);
+  await page.route(`${supabaseUrl}/auth/v1/logout**`, (route) => route.abort());
+  await page.goto("/login");
+  await fill(page);
+  await enter(page).click();
+  await expect(today(page)).toBeVisible();
+  await page.getByRole("button", { name: "Cerrar sesión" }).click();
+  await expect(enter(page)).toBeVisible();
+  // Long enough for a gate that still sees the session to send the person back.
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL("/login");
+  await expect(enter(page)).toBeVisible();
+});
+
 test.describe("with a stored session", () => {
   test.use({ stored: "session" });
 
@@ -231,6 +254,31 @@ test.describe("with an expired session", () => {
     await page.getByRole("button", { name: "Cerrar sesión" }).click();
     await expect(enter(page)).toBeVisible();
     expect(await storedKeys(page)).toEqual([THEME]);
+  });
+
+  test("signing in again does not wait for the old refresh", async ({ page, sharedSession }) => {
+    const session = { ...(await sharedSession()), refresh_token: "the-new-one" };
+    await page.route(`${supabaseUrl}/**`, (route) => route.abort());
+    await page.goto("/");
+    await expect(offline(page)).toBeVisible();
+    await page.getByRole("button", { name: "Cerrar sesión" }).click();
+    await expect(enter(page)).toBeVisible();
+
+    // The network is back for the sign-in, but the old refresh keeps failing,
+    // which holds auth-js for about 25 seconds from the first load.
+    await page.route(/grant_type=password/, (route) =>
+      route.fulfill({
+        json: session,
+        headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" },
+      }),
+    );
+    await fill(page);
+    await enter(page).click();
+    await expect(today(page)).toBeVisible({ timeout: 5000 });
+    await expect(page).toHaveURL("/");
+    await expect(offline(page)).toBeHidden();
+    const kept = await page.evaluate((key) => localStorage.getItem(key), SESSION);
+    expect(JSON.parse(kept!).refresh_token).toBe("the-new-one");
   });
 
   test("a rejected session leads to /login", async ({ page }) => {

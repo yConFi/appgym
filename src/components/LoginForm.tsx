@@ -2,6 +2,7 @@
 
 import { useRef, useState, type SubmitEvent } from "react";
 import { loginErrorMessage } from "@/lib/auth/errors";
+import { signIn } from "@/lib/auth/session";
 import { getSupabase } from "@/lib/supabase/client";
 
 const fieldStyle =
@@ -21,8 +22,7 @@ export function LoginForm() {
     setSending(true);
     setMessage("");
 
-    const form = new FormData(event.currentTarget);
-    const failure = await signIn(String(form.get("email")), String(form.get("password")));
+    const failure = await submit(new FormData(event.currentTarget));
     if (failure === null) return;
     setMessage(failure);
     setSending(false);
@@ -74,11 +74,12 @@ export function LoginForm() {
 }
 
 /** Null when it worked, otherwise the message to show. */
-async function signIn(email: string, password: string): Promise<string | null> {
+async function submit(form: FormData): Promise<string | null> {
+  const supabase = getSupabase();
+  if (!supabase) return loginErrorMessage({});
   try {
-    const result = await getSupabase()?.auth.signInWithPassword({ email, password });
-    if (result && !result.error) return null;
-    return loginErrorMessage(result?.error ?? {});
+    const error = await signIn(supabase, String(form.get("email")), String(form.get("password")));
+    return error && loginErrorMessage(error);
   } catch {
     return loginErrorMessage({});
   }

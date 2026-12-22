@@ -1,9 +1,11 @@
 import {
   isAuthRetryableFetchError,
+  type AuthError,
   type Session,
   type SupabaseClient,
 } from "@supabase/supabase-js";
 import { SESSION_STORAGE_KEY } from "@/lib/supabase/client";
+import { sessionStore } from "@/lib/supabase/storage";
 import { resolveAccess } from "./access";
 
 const LAST_USER_STORAGE_KEY = "magnesia.last-user";
@@ -12,24 +14,6 @@ const OFFLINE_AFTER_MS = 3000;
 export type AccessState =
   | { access: "signed-in" | "offline"; user: { id: string; offline: boolean } }
   | { access: "signed-out" };
-
-/** undefined means the storage is blocked, not that the key is empty. */
-function read(key: string): string | null | undefined {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return undefined;
-  }
-}
-
-function write(key: string, value: string | null): void {
-  try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, value);
-  } catch {
-    // Blocked storage: nothing survives the page anyway.
-  }
-}
 
 /**
  * Reports who may use the app, now and on every change, until the returned
@@ -45,15 +29,15 @@ export function watchAccess(
   function report(session: Session | null, networkError = false) {
     if (stopped) return;
     clearTimeout(timer);
-    const lastUserId = read(LAST_USER_STORAGE_KEY) ?? null;
+    const lastUserId = sessionStore.getItem(LAST_USER_STORAGE_KEY);
     const access = resolveAccess({ hasSession: session !== null, networkError, lastUserId });
     const id = session?.user.id ?? lastUserId;
     if (access === "signed-out" || !id) {
-      write(LAST_USER_STORAGE_KEY, null);
+      sessionStore.removeItem(LAST_USER_STORAGE_KEY);
       onChange({ access: "signed-out" });
       return;
     }
-    write(LAST_USER_STORAGE_KEY, id);
+    sessionStore.setItem(LAST_USER_STORAGE_KEY, id);
     onChange({ access, user: { id, offline: access === "offline" } });
   }
 
@@ -69,11 +53,13 @@ export function watchAccess(
   }
   window.addEventListener("storage", onStorage);
 
-  if (read(SESSION_STORAGE_KEY) === null) {
+  if (sessionStore.getItem(SESSION_STORAGE_KEY) === null) {
     report(null);
   } else {
     // auth-js retries an expired token for up to 30 seconds before answering.
-    if (read(LAST_USER_STORAGE_KEY)) timer = setTimeout(report, OFFLINE_AFTER_MS, null, true);
+    if (sessionStore.getItem(LAST_USER_STORAGE_KEY)) {
+      timer = setTimeout(report, OFFLINE_AFTER_MS, null, true);
+    }
     supabase.auth.getSession().then(
       ({ data, error }) => report(data.session, isAuthRetryableFetchError(error)),
       () => report(null, true),
@@ -88,9 +74,36 @@ export function watchAccess(
   };
 }
 
+/**
+ * Resolves to null once signed in. watchAccess() has reported it by then, or the
+ * app is being loaded again.
+ *
+ * After signOut() this client can still be busy with the refresh of the old
+ * session, and until that ends auth-js announces no sign-in. The new session is
+ * already stored, so a fresh page picks it up at once. A session that only lives
+ * in memory is always announced: a page that cannot store has no old session.
+ */
+export async function signIn(
+  supabase: SupabaseClient,
+  email: string,
+  password: string,
+): Promise<AuthError | null> {
+  let announced = false;
+  const { data } = supabase.auth.onAuthStateChange((event) => {
+    if (event === "SIGNED_IN") announced = true;
+  });
+  try {
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (!error && !announced) window.location.replace("/");
+    return error;
+  } finally {
+    data.subscription.unsubscribe();
+  }
+}
+
 function storedAccessToken(): string | null {
   try {
-    return JSON.parse(read(SESSION_STORAGE_KEY) ?? "null")?.access_token ?? null;
+    return JSON.parse(sessionStore.getItem(SESSION_STORAGE_KEY) ?? "null")?.access_token ?? null;
   } catch {
     return null;
   }
@@ -106,8 +119,8 @@ function storedAccessToken(): string | null {
  */
 export function signOut(supabase: SupabaseClient): void {
   const accessToken = storedAccessToken();
-  write(SESSION_STORAGE_KEY, null);
-  write(LAST_USER_STORAGE_KEY, null);
+  sessionStore.removeItem(SESSION_STORAGE_KEY);
+  sessionStore.removeItem(LAST_USER_STORAGE_KEY);
   if (accessToken) {
     // Best effort: offline, the server keeps the session but this device lost it.
     supabase.auth.admin.signOut(accessToken, "local").catch(() => {});

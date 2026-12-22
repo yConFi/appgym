@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { readPublicEnv } from "@/lib/env";
 import type { Database } from "./database.types";
+import { sessionStore } from "./storage";
 
 export const SESSION_STORAGE_KEY = "magnesia.session";
 
@@ -34,6 +35,7 @@ export function getSupabase(): SupabaseClient<Database> | null {
   client ??= createClient<Database>(config.url, config.key, {
     auth: {
       storageKey: SESSION_STORAGE_KEY,
+      storage: sessionStore,
       // Only passwords are used, so a link must not be able to plant a session.
       detectSessionInUrl: false,
     },

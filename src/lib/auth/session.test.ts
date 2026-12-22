@@ -11,6 +11,7 @@ type Stored = { access_token: string; refresh_token: string; expires_at: number 
 
 let items: Map<string, string>;
 let network: ReturnType<typeof vi.fn<typeof fetch>>;
+let loadPage: ReturnType<typeof vi.fn<(url: string) => void>>;
 
 const session = (secondsLeft: number, refreshToken = "refresh-1") => ({
   access_token: `access-for-${refreshToken}`,
@@ -38,7 +39,7 @@ const requests = (path: string) =>
 
 async function start() {
   const { getSupabase } = await import("@/lib/supabase/client");
-  const { signOut, watchAccess } = await import("./session");
+  const { signIn, signOut, watchAccess } = await import("./session");
   const supabase = getSupabase();
   if (!supabase) throw new Error("no client");
   const onChange = vi.fn();
@@ -46,8 +47,14 @@ async function start() {
   return {
     onChange,
     stop,
+    /** Another gate on the same client, as after a change of page. */
+    watch: () => {
+      const onChange = vi.fn();
+      watchAccess(supabase, onChange);
+      return onChange;
+    },
+    signIn: () => signIn(supabase, "someone@example.com", "x"),
     signOut: () => signOut(supabase),
-    supabase,
   };
 }
 
@@ -65,7 +72,10 @@ beforeEach(() => {
   vi.stubGlobal("fetch", network);
   vi.stubGlobal("BroadcastChannel", undefined);
   vi.stubGlobal("document", { visibilityState: "visible" });
-  const window = Object.assign(new EventTarget(), { location: { href: "http://localhost/" } });
+  loadPage = vi.fn();
+  const window = Object.assign(new EventTarget(), {
+    location: { href: "http://localhost/", replace: loadPage },
+  });
   // supabase-js's realtime module keeps the first window it sees for every client.
   setMaxListeners(0, window);
   vi.stubGlobal("window", window);
@@ -175,14 +185,6 @@ describe("watchAccess", () => {
     expect(onChange.mock.calls).toEqual([[signedOut]]);
   });
 
-  it("follows a sign-in made with the same client", async () => {
-    const { onChange, supabase } = await start();
-    network.mockImplementation(renewed);
-    await supabase.auth.signInWithPassword({ email: "someone@example.com", password: "x" });
-    expect(onChange).toHaveBeenLastCalledWith(signedIn);
-    expect(items.get(LAST_USER)).toBe(USER_ID);
-  });
-
   it("follows a sign-out made in another tab", async () => {
     store(3600);
     const { onChange } = await start();
@@ -236,16 +238,86 @@ describe("signOut", () => {
     expect([...items.keys()]).toEqual(["magnesia.theme"]);
   });
 
-  it("does not disturb a sign-in that follows while the old refresh is pending", async () => {
+});
+
+describe("signIn", () => {
+  it("lets the person in without loading the page again", async () => {
+    const { onChange, signIn } = await start();
+    network.mockImplementation(renewed);
+    expect(await signIn()).toBeNull();
+    expect(onChange).toHaveBeenLastCalledWith(signedIn);
+    expect(items.get(LAST_USER)).toBe(USER_ID);
+    expect(loadPage).not.toHaveBeenCalled();
+  });
+
+  it("returns the error of a failed attempt and stays on the page", async () => {
+    const { signIn } = await start();
+    expect((await signIn())?.status).toBe(0);
+    expect(loadPage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["gets no answer", offline],
+    ["is rejected", rejected],
+  ])("lets the person in at once while an old refresh is pending, which later %s", async (_case, answer) => {
     store(-60);
-    const { signOut, supabase } = await start();
+    const { signIn, signOut, stop, watch } = await start();
     await vi.advanceTimersByTimeAsync(4000);
     signOut();
+    stop();
+    const loginGate = watch();
+    await vi.advanceTimersByTimeAsync(3000);
     network.mockImplementation(async (url) =>
-      String(url).includes("grant_type=password") ? renewed() : rejected(),
+      String(url).includes("grant_type=password") ? renewed() : answer(),
     );
-    await supabase.auth.signInWithPassword({ email: "someone@example.com", password: "x" });
+
+    const submitted = Date.now();
+    expect(await signIn()).toBeNull();
+    expect(loadPage.mock.calls).toEqual([["/"]]);
+    // The old client still knows nothing, so waiting for it would not do.
+    expect(loginGate).not.toHaveBeenCalledWith(signedIn);
+
+    // What the new page does.
+    vi.resetModules();
+    const { onChange } = await start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onChange).toHaveBeenLastCalledWith(signedIn);
+    expect(Date.now() - submitted).toBe(0);
+
+    // The old refresh neither replaces nor removes the new session.
     await vi.advanceTimersByTimeAsync(120_000);
     expect(stored()?.refresh_token).toBe("refresh-2");
+    expect(onChange).not.toHaveBeenCalledWith(signedOut);
+  });
+});
+
+describe.each([
+  ["cannot be accessed", { get: () => { throw new Error("SecurityError"); } }],
+  ["cannot be written", { value: { getItem: () => null, setItem: () => { throw new Error("QuotaExceededError"); }, removeItem: () => {} } }],
+])("when localStorage %s", (_case, descriptor) => {
+  beforeEach(() => {
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, ...descriptor });
+  });
+
+  it("signs in, survives a change of page and signs out", async () => {
+    network.mockImplementation(async (url) =>
+      String(url).includes("/logout") ? new Response(null, { status: 204 }) : renewed(),
+    );
+    const { onChange, signIn, signOut, watch } = await start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onChange).toHaveBeenLastCalledWith(signedOut);
+
+    expect(await signIn()).toBeNull();
+    // Loading the page again would lose a session that only lives in memory.
+    expect(loadPage).not.toHaveBeenCalled();
+    const privateGate = watch();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(privateGate).toHaveBeenLastCalledWith(signedIn);
+
+    signOut();
+    const loginGate = watch();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(loginGate.mock.calls).toEqual([[signedOut]]);
+    expect(requests("/logout")).toHaveLength(1);
   });
 });
