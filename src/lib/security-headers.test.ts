@@ -30,13 +30,9 @@ test("the production policy is exactly this one", () => {
   });
 });
 
-test("connect-src keeps only the origin of the Supabase URL", () => {
-  expect(policy("http://127.0.0.1:54321/rest/v1?x=1#y")["connect-src"]).toBe(
-    "'self' http://127.0.0.1:54321",
-  );
-  expect(policy("https://user:pass@X.supabase.co/")["connect-src"]).toBe(
-    "'self' https://x.supabase.co",
-  );
+test("connect-src holds the normalised origin of the Supabase URL", () => {
+  expect(policy("http://127.0.0.1:54321/")["connect-src"]).toBe("'self' http://127.0.0.1:54321");
+  expect(policy("https://X.supabase.co")["connect-src"]).toBe("'self' https://x.supabase.co");
   expect(policy("http://[::1]:54321")["connect-src"]).toBe("'self' http://[::1]:54321");
 });
 
@@ -53,6 +49,9 @@ test.each([
   "https://*",
   "data:text/plain,x",
   "ws://x.supabase.co",
+  // Not a bare origin: the same rule as at build time.
+  "http://127.0.0.1:54321/rest/v1?x=1#y",
+  "https://user:pass@x.supabase.co/",
 ])("an unusable URL adds nothing to the policy: %s", (url) => {
   expect(policy(url)).toEqual(policy(null));
   expect(policy(url)["connect-src"]).toBe("'self'");
@@ -74,8 +73,8 @@ test("sends nosniff and a referrer policy", () => {
 });
 
 // next.config.ts, without the cost of a second build. Next runs it before building.
-async function loadConfig(key: string) {
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://x.supabase.co");
+async function loadConfig(key: string, url = "https://x.supabase.co") {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", key);
   vi.resetModules();
   return (await import("../../next.config")).default;
@@ -85,6 +84,12 @@ test("the config refuses a secret key without repeating it", async () => {
   const failure = loadConfig("sb_secret_not_a_real_key");
   await expect(failure).rejects.toThrow(/secret key/);
   await expect(failure).rejects.not.toThrow(/not_a_real_key/);
+});
+
+test("the config refuses a malformed URL without repeating it", async () => {
+  const failure = loadConfig("sb_publishable_x", "https://typo.example,");
+  await expect(failure).rejects.toThrow(/NEXT_PUBLIC_SUPABASE_URL must be/);
+  await expect(failure).rejects.not.toThrow(/typo/);
 });
 
 test("the config sends the headers on every path", async () => {

@@ -31,7 +31,13 @@ it("refuses a secret key without printing it", async () => {
   expect(JSON.stringify(logged.mock.calls)).not.toContain("do_not_print");
 });
 
-it.each(["project.supabase.co", "http://", "localhost:54321"])(
+it.each([
+  "project.supabase.co",
+  "http://",
+  "localhost:54321",
+  "https://project.supabase.co,",
+  "https://project.supabase.co/rest/v1/",
+])(
   "treats the malformed URL %s as missing configuration",
   async (malformed) => {
     const { getSupabase, isConfigured } = await load(malformed, "sb_publishable_x");

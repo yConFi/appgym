@@ -8,14 +8,10 @@ export const SESSION_STORAGE_KEY = "magnesia.session";
 function readConfig() {
   try {
     // Next only inlines literal process.env references in the browser bundle.
-    const config = readPublicEnv({
+    return readPublicEnv({
       NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
     });
-    if (config && !(/^https?:\/\//i.test(config.url) && URL.canParse(config.url))) {
-      throw new Error("NEXT_PUBLIC_SUPABASE_URL is not a valid URL.");
-    }
-    return config;
   } catch (error) {
     // Without a client the app shows a notice instead of a blank page. These
     // messages never contain the values.
